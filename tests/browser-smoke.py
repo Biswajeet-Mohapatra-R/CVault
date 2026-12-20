@@ -1,0 +1,66 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import os, tempfile
+work=Path(tempfile.mkdtemp(prefix="cvault-smoke-"))
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--no-sandbox'])
+ page=b.new_page(viewport={'width':1440,'height':960},accept_downloads=True)
+ errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
+ page.goto(os.getenv('CVAULT_TEST_URL','http://127.0.0.1:3000'));page.get_by_role('heading',name='Your next chapter starts here.').wait_for()
+ page.screenshot(path=str(work/'home.png'))
+ page.get_by_role('button',name='Create my resume').click()
+ page.once('dialog',lambda d:d.accept());page.get_by_role('button',name='Load example').click()
+ page.get_by_role('heading',name='Alex Morgan').wait_for()
+ page.get_by_role('button',name='Save copy').click()
+ with page.expect_download() as download:
+  page.get_by_role('button',name='PDF',exact=True).click()
+ download.value.save_as(str(work/'resume.pdf'))
+ assert Path(str(work/'resume.pdf')).stat().st_size>1000
+ page.get_by_role('button',name='ATS analyzer',exact=True).click()
+ page.locator('input[type=file]').set_input_files(str(work/'resume.pdf'))
+ page.get_by_role('status').filter(has_text='Resume extracted successfully.').wait_for(timeout=20000)
+ extracted=page.get_by_role('textbox',name='Resume text').input_value()
+ assert 'Alex Morgan' in extracted,extracted
+ page.get_by_role('textbox',name='Job description').fill('Software developer: React Python SQL AWS Docker')
+ page.get_by_role('button',name='Analyze resume',exact=True).click()
+ page.get_by_role('heading',name='Job match analysis').wait_for()
+ assert page.get_by_text('AWS',exact=True).is_visible()
+ with page.expect_download() as d:
+  page.get_by_role('button',name='Download report').click()
+ d.value.save_as(str(work/'report.pdf'))
+ assert Path(str(work/'report.pdf')).stat().st_size>1000
+ page.screenshot(path=str(work/'analyzer.png'))
+ page.get_by_role('button',name='Templates',exact=True).click()
+ assert page.get_by_role('button',name='Use template').count()==6
+ page.get_by_role('button',name='Cover letter',exact=True).click()
+ page.get_by_role('textbox',name='Target role or context').fill('Junior developer')
+ page.get_by_role('button',name='Generate free draft').click()
+ assert 'Alex Morgan' in page.get_by_role('textbox',name='Editable result').input_value()
+ page.get_by_role('button',name='Interview prep',exact=True).click()
+ page.get_by_role('button',name='Generate free draft').click()
+ assert 'Tell me about yourself' in page.get_by_role('textbox',name='Editable result').input_value()
+ page.get_by_role('button',name='LinkedIn optimizer',exact=True).click()
+ page.get_by_role('button',name='Generate free draft').click()
+ assert 'HEADLINE' in page.get_by_role('textbox',name='Editable result').input_value()
+ page.get_by_role('button',name='Career roadmap',exact=True).click()
+ page.get_by_role('button',name='View learning plan').first.click()
+ assert 'Learning roadmap' in page.get_by_role('textbox',name='Learning roadmap').input_value()
+ page.get_by_role('button',name='Job tracker',exact=True).click()
+ page.get_by_role('textbox',name='Company').fill('Example Co')
+ page.get_by_role('textbox',name='Role').fill('Junior developer')
+ page.get_by_role('button',name='Save application').click()
+ assert page.get_by_text('Example Co',exact=False).is_visible()
+ page.get_by_role('button',name='Switch to dark mode').click()
+ page.reload()
+ assert page.get_by_text('Example Co',exact=False).is_visible()
+ assert page.locator('.app.dark').count()==1
+ page.get_by_role('button',name='Dashboard',exact=True).click()
+ assert page.get_by_text('Alex Morgan',exact=True).is_visible()
+ page.set_viewport_size({'width':390,'height':844})
+ page.get_by_role('button',name='Toggle menu').click()
+ page.get_by_role('button',name='Templates',exact=True).click()
+ assert page.get_by_role('heading',name='Resume templates').is_visible()
+ page.screenshot(path=str(work/'mobile.png'))
+ assert not errors,errors
+ print('PASS: homepage, builder, save, actual PDF download and re-upload, analyzer/report export, 6 templates, cover letter, interview, LinkedIn, career plan, tracker, dark mode, persistence and mobile navigation.')
+ b.close()
